@@ -20,6 +20,7 @@ const port = Number(ENV.PORT) || 7000;
 
 // middlewares...
 // app.disable("x-powered-by");
+app.set("trust proxy", 1); // behind Caddy: req.ip and logs show the real client IP
 app.use(cors());
 app.use(requestLoggerMiddleware);
 app.use(helmet());

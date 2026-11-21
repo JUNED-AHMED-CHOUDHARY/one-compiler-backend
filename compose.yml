@@ -1,0 +1,57 @@
+# Production stack on the Oracle VM. Caddy (/opt/apps/caddy) reaches the API over the shared "proxy" network.
+#   docker compose up -d --build                 # deploy / redeploy
+#   docker compose run --rm migrate              # apply Prisma migrations
+name: one-compiler
+
+services:
+  api:
+    build: .
+    container_name: one-compiler-api
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: 7000
+      REDIS_URI: redis://redis:6379
+    # The API launches judge sandboxes through the host's Docker; the docker group grants socket access.
+    group_add: ["${DOCKER_GID:-988}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - temp:/app/temp
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks: [default, proxy]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:7000/health/check').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  migrate:
+    build:
+      context: .
+      target: build
+    env_file: .env.production
+    command: ["npx", "prisma", "migrate", "deploy"]
+    profiles: [tools]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # BullMQ needs noeviction; appendonly keeps queued jobs across restarts
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  temp:
+  redis:

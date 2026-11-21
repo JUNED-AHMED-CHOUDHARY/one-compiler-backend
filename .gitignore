@@ -1,7 +1,7 @@
 dist
 node_modules
 .env*
-package-lock.json
+!.env.example
 /src/generated/prisma
 
 # testing purpose for zip and zip uploading and all

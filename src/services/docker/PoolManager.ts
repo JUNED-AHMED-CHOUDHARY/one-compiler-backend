@@ -9,7 +9,7 @@ import { dockerClient } from "./dockerClient";
 import { SUPPORTED_PROGRAMMING_LANGUAGES } from "./types";
 
 const POOL_CONFIG = {
-  javascript: { image: "node:20-alpine", poolSize: ENV.POOL_SIZE.JS_POOL_SIZE },
+  javascript: { image: "node:22-alpine", poolSize: ENV.POOL_SIZE.JS_POOL_SIZE },
   python: { image: "python:3.11-alpine", poolSize: ENV.POOL_SIZE.PYTHON_POOL_SIZE },
   cpp: { image: "gcc:13", poolSize: ENV.POOL_SIZE.CPP_POOL_SIZE }
 } as const;

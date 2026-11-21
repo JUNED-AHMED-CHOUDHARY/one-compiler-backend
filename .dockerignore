@@ -1,0 +1,9 @@
+node_modules
+dist
+logs
+temp
+testingPurpose
+.env*
+.git
+.husky
+.cursor
