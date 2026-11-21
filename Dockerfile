@@ -1,5 +1,7 @@
 # ---- build: install everything, generate Prisma client, compile TS ----
 FROM node:22-bookworm-slim AS build
+# Prisma's migrate engine links against libssl, which the slim image leaves out
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
