@@ -1,0 +1,54 @@
+# Push to master -> check that it compiles -> deploy to the Oracle VM.
+# The deploy key on the server has a forced command, so SSH can only run
+# /opt/apps/deploy/one-compiler.sh (pull, build, migrate, up, wait healthy).
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false # never kill a deploy halfway
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Generate Prisma client
+        run: npx prisma generate
+        env:
+          # prisma.config.ts needs a URL to exist; generate never connects
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+      - run: npm run build
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Set up SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy on server
+        env:
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -T "$DEPLOY_USER@$DEPLOY_HOST"
+
+      - name: Health check
+        run: curl -fsS --retry 5 --retry-delay 5 https://jj-code.duckdns.org/health/check
