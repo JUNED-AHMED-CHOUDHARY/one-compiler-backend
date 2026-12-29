@@ -22,6 +22,8 @@ const ACQUIRE_WAIT_IN_MS = 30_000;
 const ACQUIRE_POLL_INTERVAL_IN_MS = 100;
 const MAX_SPAWN_ATTEMPTS = 3;
 const SPAWN_RETRY_DELAY_IN_MS = 500;
+/** After the quick attempts a slot keeps retrying in the background, e.g. when Docker is not ready yet after a reboot. */
+const SPAWN_BACKGROUND_RETRY_DELAY_IN_MS = 5_000;
 
 /** "nobody": numeric, because the images do not share a common unprivileged user name. */
 const SANDBOX_UID = 65534;
@@ -121,7 +123,12 @@ export class WarmPoolManager {
       logger.info(`🐳 Spun up idle container: ${name}`);
     } catch (error) {
       logger.error(`❌ Failed to start container ${name}:`, error);
-      if (attemptsLeft <= 0 || this.isShuttingDown) return;
+      if (this.isShuttingDown) return;
+
+      if (attemptsLeft <= 0) {
+        setTimeout(() => void this.spawnContainer(name, language, image, 0), SPAWN_BACKGROUND_RETRY_DELAY_IN_MS).unref();
+        return;
+      }
 
       await sleep(SPAWN_RETRY_DELAY_IN_MS);
       await this.spawnContainer(name, language, image, attemptsLeft - 1);
