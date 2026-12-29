@@ -15,6 +15,7 @@ export class ContainerExec {
     return dockerClient.getContainer(nameOrId);
   }
 
+  /** Runs a command to completion; rejects when it exits with a non-zero code. */
   static async runAndDrain(containerName: string, Cmd: ExecCmd): Promise<void> {
     const container = this.getContainer(containerName);
     const exec = await container.exec({
@@ -24,6 +25,9 @@ export class ContainerExec {
     });
     const stream = await exec.start({ hijack: true, stdin: false });
     await drainStream(stream);
+
+    const { ExitCode } = await exec.inspect();
+    if (ExitCode) throw new Error(`Command exited with code ${ExitCode} in ${containerName}`);
   }
 
   static async runDetached(containerName: string, Cmd: ExecCmd): Promise<void> {

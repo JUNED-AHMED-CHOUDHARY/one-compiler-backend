@@ -16,6 +16,13 @@ export const MAX_MEMORY_LIMIT_KB = 256000; // 256MB
 export const MAX_HARNESS_SUITE_TIMEOUT_MS = 120_000; // 2 minutes
 /** Cap stderr collection inside docker exec to avoid RAM blowups. */
 export const MAX_STDERR_LENGTH = 256 * 1024; // 256KB
+export const MAX_SOURCE_CODE_LENGTH = 64 * 1024; // 64KB
+export const MAX_PLAYGROUND_STDIN_LENGTH = 64 * 1024; // 64KB
+
+// run limits (every endpoint that executes code)
+export const RUN_RATE_WINDOW_IN_MS = 60 * 1000;
+export const MAX_RUNS_PER_WINDOW = 10; // per visitor IP
+export const MAX_PENDING_CODE_RUNS = 20; // running + waiting, all visitors together
 
 // learner "Run" (samples + custom testcases)
 export const MAX_RUN_TESTCASES = 10;

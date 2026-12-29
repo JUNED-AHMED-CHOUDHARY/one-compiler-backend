@@ -56,8 +56,8 @@ class QueueManager {
       logger.error(`❌ [${name}] Worker error:`, { error: error.message });
     });
 
-    worker.on("completed", (job, returnvalue) => {
-      logger.info(`✅ [${name}] Job ${job?.id} completed successfully.`, { returnvalue });
+    worker.on("completed", (job) => {
+      logger.info(`✅ [${name}] Job ${job?.id} completed successfully.`);
     });
   }
 }

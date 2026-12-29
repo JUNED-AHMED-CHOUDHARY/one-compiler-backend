@@ -95,6 +95,7 @@ export const runCodeInContainer = async (
   // `;
 
   // 3. Execute using the try...finally pattern to prevent memory/container leaks
+  let recycle = true; // unless the run ends normally
   try {
     await Promise.all([
       dockerExecutor({
@@ -109,13 +110,15 @@ export const runCodeInContainer = async (
         stdin
       })
     ]);
-    return await dockerExecutor({
+    const result = await dockerExecutor({
       container,
       command: playgroundRunCommand,
       timeoutMs
     });
+    recycle = result.timedOut || result.outputTruncated;
+    return result;
   } finally {
-    void poolManager.release(container).catch((err) => {
+    void poolManager.release(container, { recycle }).catch((err) => {
       logger.error(`[Job ${jobId}] Failed to release container ${container.name}:`, err);
     });
   }

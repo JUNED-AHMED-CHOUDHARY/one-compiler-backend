@@ -17,6 +17,26 @@ const POOL_CONFIG = {
 const MAX_USES_PER_CONTAINER = 50;
 const CPUS_PER_CONTAINER = 0.5;
 const MAX_ACQUIRE_REPLACEMENTS = 8;
+/** How long a run waits for a busy container before failing (BullMQ then retries the job). */
+const ACQUIRE_WAIT_IN_MS = 30_000;
+const ACQUIRE_POLL_INTERVAL_IN_MS = 100;
+const MAX_SPAWN_ATTEMPTS = 3;
+const SPAWN_RETRY_DELAY_IN_MS = 500;
+
+/** "nobody": numeric, because the images do not share a common unprivileged user name. */
+const SANDBOX_UID = 65534;
+
+/**
+ * Kill whatever the last run left behind (kill -1 spares PID 1 and this shell), empty the writable folders,
+ * then fail unless only those two processes and no files remain. A failed scrub recycles the container.
+ */
+const SCRUB_COMMAND = [
+  "kill -9 -1 2>/dev/null",
+  "find /workspace /dev/shm -mindepth 1 -delete",
+  'set -- /proc/[0-9]*; [ $# -le 2 ] && [ -z "$(find /workspace /dev/shm -mindepth 1)" ]'
+].join("; ");
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface ContainerState {
   name: string;
@@ -66,7 +86,7 @@ export class WarmPoolManager {
     logger.info("✅ Warm Pool initialized via Docker Engine API.");
   }
 
-  private async spawnContainer(name: string, language: string, image: string): Promise<void> {
+  private async spawnContainer(name: string, language: string, image: string, attemptsLeft = MAX_SPAWN_ATTEMPTS - 1): Promise<void> {
     try {
       try {
         await dockerClient.getContainer(name).remove({ force: true });
@@ -79,15 +99,19 @@ export class WarmPoolManager {
         Image: image,
         Cmd: ["tail", "-f", "/dev/null"],
         WorkingDir: "/workspace",
+        User: `${SANDBOX_UID}:${SANDBOX_UID}`,
         HostConfig: {
+          CapDrop: ["ALL"],
+          SecurityOpt: ["no-new-privileges:true"],
           Memory: MAX_MEMORY_LIMIT_KB * 1024,
+          MemorySwap: MAX_MEMORY_LIMIT_KB * 1024, // same as Memory = no swap
           NanoCpus: Math.floor(CPUS_PER_CONTAINER * 1e9),
           NetworkMode: "none",
           PidsLimit: 64,
           ReadonlyRootfs: true,
           AutoRemove: true,
           Tmpfs: {
-            "/workspace": "rw,exec,nosuid,size=50m"
+            "/workspace": `rw,exec,nosuid,nodev,size=50m,uid=${SANDBOX_UID},gid=${SANDBOX_UID},mode=700`
           }
         }
       });
@@ -97,18 +121,30 @@ export class WarmPoolManager {
       logger.info(`🐳 Spun up idle container: ${name}`);
     } catch (error) {
       logger.error(`❌ Failed to start container ${name}:`, error);
+      if (attemptsLeft <= 0 || this.isShuttingDown) return;
+
+      await sleep(SPAWN_RETRY_DELAY_IN_MS);
+      await this.spawnContainer(name, language, image, attemptsLeft - 1);
     }
   }
 
-  public async acquire(language: SUPPORTED_PROGRAMMING_LANGUAGES, replacementsLeft = MAX_ACQUIRE_REPLACEMENTS): Promise<ContainerState> {
-    if (this.isShuttingDown) throw new Error("Server is shutting down. Cannot acquire resources.");
+  /** Take a free container, waiting for one to come back when all are busy. */
+  private async takeFreeContainer(language: SUPPORTED_PROGRAMMING_LANGUAGES): Promise<ContainerState> {
+    const deadline = Date.now() + ACQUIRE_WAIT_IN_MS;
 
-    const queue = this.freeContainers.get(language);
-    if (!queue || queue.length === 0) {
-      throw new Error(`Queue exhaustion: No available containers for ${language}.`);
+    while (!this.isShuttingDown) {
+      const container = this.freeContainers.get(language)?.shift();
+      if (container) return container;
+      if (Date.now() >= deadline) throw new Error(`Queue exhaustion: No available containers for ${language}.`);
+
+      await sleep(ACQUIRE_POLL_INTERVAL_IN_MS);
     }
 
-    const container = queue.shift()!;
+    throw new Error("Server is shutting down. Cannot acquire resources.");
+  }
+
+  public async acquire(language: SUPPORTED_PROGRAMMING_LANGUAGES, replacementsLeft = MAX_ACQUIRE_REPLACEMENTS): Promise<ContainerState> {
+    const container = await this.takeFreeContainer(language);
 
     try {
       await ContainerExec.runAndDrain(container.name, ["echo", "alive"]);
@@ -140,7 +176,7 @@ export class WarmPoolManager {
     }
 
     try {
-      await ContainerExec.runAndDrain(container.name, ["sh", "-c", "rm -rf /workspace/*"]);
+      await ContainerExec.runAndDrain(container.name, ["sh", "-c", SCRUB_COMMAND]);
       this.freeContainers.get(container.language)?.push(container);
     } catch {
       logger.error(`Failed to scrub container ${container.name}. Forcing recycle.`);

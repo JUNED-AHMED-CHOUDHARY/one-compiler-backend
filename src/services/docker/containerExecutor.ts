@@ -105,9 +105,9 @@ export const dockerExecutor = async ({
         /* ignore */
       }
 
-      // Best-effort kill of leftover workload; pool recycles on TLE for a clean sandbox.
+      // Best-effort kill of leftover workload (everything but PID 1); pool recycles on TLE for a clean sandbox.
       try {
-        await ContainerExec.runDetached(container.name, ["sh", "-c", "pkill -9 -f '/workspace/' 2>/dev/null || true"]);
+        await ContainerExec.runDetached(container.name, ["sh", "-c", "kill -9 -1"]);
       } catch {
         /* ignore */
       }

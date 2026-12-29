@@ -1,5 +1,6 @@
 import { Processor } from "bullmq";
 
+import { MAX_PENDING_CODE_RUNS } from "../../zodValidations/variablesUsedInValidations";
 import codeRunnerJob from "../jobs/codeRunnerJob";
 import problemRunJob from "../jobs/problemRunJob";
 import testCasesUploadJob from "../jobs/testCasesUploadJob";
@@ -18,12 +19,12 @@ const workers: WorkerDefination[] = [
   {
     name: "programming",
     processor: codeRunnerJob,
-    concurrency: 10
+    concurrency: MAX_PENDING_CODE_RUNS
   },
   {
     name: "problemRun",
     processor: problemRunJob,
-    concurrency: 10
+    concurrency: MAX_PENDING_CODE_RUNS
   },
   {
     name: "testcasesUpload",

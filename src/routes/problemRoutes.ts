@@ -18,6 +18,7 @@ import {
 import { runProblemCodeController } from "../controllers/problemRunController";
 import asyncHandler from "../middlewares/asyncHandlerMiddleware";
 import { isUserAuthenticatedMiddleware, validateUserRoleMiddleware } from "../middlewares/authMiddleware";
+import { codeRunCapacityMiddleware, codeRunRateLimit } from "../middlewares/codeRunLimitMiddleware";
 import { uploadMulterTestCaseZip } from "../middlewares/multerMiddleware";
 import { getProblemByIdMiddleware, getProblemBySlugMiddleware } from "../middlewares/problemsMiddleware";
 import { zodValidateBody, zodValidateParams, zodValidateQuery } from "../middlewares/validateRequestMiddleware";
@@ -49,10 +50,12 @@ problemRoutes.get(
 // Learner run — samples + custom testcases through the stub's run mode (expected output from samples / reference solution)
 problemRoutes.post(
   "/:problemId/run",
+  codeRunRateLimit,
   asyncHandler(isUserAuthenticatedMiddleware),
   zodValidateParams(problemIdInParamSchema),
   zodValidateBody(problemRunBodySchema),
   asyncHandler(getProblemByIdMiddleware),
+  asyncHandler(codeRunCapacityMiddleware),
   asyncHandler(runProblemCodeController)
 );
 
